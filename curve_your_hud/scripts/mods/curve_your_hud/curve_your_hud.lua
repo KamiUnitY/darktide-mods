@@ -288,6 +288,14 @@ local function install_element_renderer_routing(element)
 			call_with_element_renderer(self, selected_renderer, originals.set_visible, visible, selected_renderer, ...)
 		end
 	end
+
+	if element.destroy then
+		originals.destroy = element.destroy
+		element.destroy = function(self, ui_renderer, ...)
+			local selected_renderer = element_renderer(self, ui_renderer)
+			call_with_element_renderer(self, selected_renderer, originals.destroy, selected_renderer, ...)
+		end
+	end
 end
 
 local function restore_element_renderer_routing(element)
@@ -675,12 +683,13 @@ mod:hook(UIHud, "init", function(func, self, ...)
 end)
 
 mod:hook(UIHud, "destroy", function(func, self, ...)
+	local result = func(self, ...)
+
 	destroy_hud_compositor(self)
 	restore_hud_draw_methods(self)
-	restore_hud_element_renderer_routing(self)
 	known_huds[self] = nil
 
-	return func(self, ...)
+	return result
 end)
 
 ----------------
@@ -907,6 +916,10 @@ end
 --------------------------
 
 mod:hook_safe(UIHud, "_add_element", function(self, definition, elements)
+	if mod.effect_enabled and is_world_enabled(self._world_name) then
+		get_or_create_hud_compositor(self)
+	end
+
 	local element = elements[definition.class_name]
 
 	if not element then return end
