@@ -100,15 +100,6 @@ function CameraSway.sample_camera(dt)
 	last_yaw, last_pitch = look_yaw, look_pitch
 end
 
----@return number
-function CameraSway.sway_intensity()
-	local save = Managers.save
-	local account = save and save:account_data()
-	local settings = account and account.interface_settings
-	local value = settings and settings.camera_movement_offset_sway_intensity
-	return type(value) == "number" and value / 100 or 1
-end
-
 function CameraSway.sample_motion()
 	motion_x, motion_y = 0, 0
 	local player_unit = camera_follow_unit(local_player())
@@ -125,7 +116,7 @@ function CameraSway.sample_motion()
 		return
 	end
 	local bone_rotation = matrix_rotation(local_pose(fp_unit, bone_index))
-	local scale = CameraSway.MOTION_PX_PER_RAD * CameraSway.sway_intensity()
+	local scale = CameraSway.MOTION_PX_PER_RAD
 	motion_x = wrap(yaw(bone_rotation)) * scale
 	motion_y = wrap(pitch(bone_rotation)) * scale
 end
