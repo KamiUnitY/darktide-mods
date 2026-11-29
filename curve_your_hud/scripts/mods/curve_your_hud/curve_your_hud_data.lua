@@ -73,7 +73,7 @@ return {
 			{
 				setting_id = "vertical_margin",
 				type = "numeric",
-				default_value = -15,
+				default_value = -25,
 				range = { -200, 200 },
 				decimals_number = 0,
 				step_size_value = 5,
