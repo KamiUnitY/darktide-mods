@@ -17,7 +17,7 @@ return {
 			{
 				setting_id = "curve_strength",
 				type = "numeric",
-				default_value = 0.05,
+				default_value = 0.035,
 				range = { 0, 0.25 },
 				decimals_number = 3,
 				step_size_value = 0.005,
@@ -33,7 +33,7 @@ return {
 			{
 				setting_id = "stripe_effect",
 				type = "numeric",
-				default_value = 0.8,
+				default_value = 0.85,
 				range = { 0.0, 1.0 },
 				decimals_number = 2,
 				step_size_value = 0.05,
