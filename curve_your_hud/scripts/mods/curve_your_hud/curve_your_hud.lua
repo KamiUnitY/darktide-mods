@@ -324,34 +324,52 @@ end
 -- HUD RENDERER MIGRATION --
 ----------------------------
 
-local function is_live_widget(value)
-	local passes = type(value) == "table" and rawget(value, "passes")
-	local pass = type(passes) == "table" and passes[1]
-	local data = type(pass) == "table" and rawget(pass, "data")
-	local parent_name = type(data) == "table" and rawget(data, "_parent_name")
+local WIDGET_TRAVERSAL_SKIP_FIELDS = {
+	_definitions = true,
+	_ui_scenegraph = true,
+	_widgets = true,
+	_widgets_by_name = true,
+}
 
-	return parent_name ~= nil and parent_name == rawget(value, "name")
+local function is_ui_widget(node)
+	local passes = node and rawget(node, "passes")
+	local pass = passes and rawget(passes, 1)
+	local data = pass and rawget(pass, "data")
+	local parent_name = data and rawget(data, "_parent_name")
+
+	return parent_name ~= nil and parent_name == rawget(node, "name")
 end
 
-local function release_owned_widgets(value, ui_renderer, visited)
-	if visited[value] then return end
+local function release_owned_widgets(node, ui_renderer, visited)
+	if visited[node] then return end
 
-	visited[value] = true
+	visited[node] = true
 
-	if is_live_widget(value) then
-		UIWidget.destroy(ui_renderer, value)
-		value.dirty = true
+	if is_ui_widget(node) then
+		UIWidget.destroy(ui_renderer, node)
+		node.dirty = true
 		return
 	end
 
-	for key, child in pairs(value) do
-		if key ~= "_parent" and type(child) == "table" then
+	local widgets = rawget(node, "_widgets")
+	local has_widgets = type(widgets) == "table"
+
+	if not has_widgets and getmetatable(node) ~= nil then
+		return
+	end
+
+	if has_widgets then
+		release_owned_widgets(widgets, ui_renderer, visited)
+	end
+
+	for key, child in pairs(node) do
+		if not WIDGET_TRAVERSAL_SKIP_FIELDS[key] and type(child) == "table" then
 			release_owned_widgets(child, ui_renderer, visited)
 		end
 	end
 
-	if rawget(value, "_widgets") and type(value.set_dirty) == "function" then
-		value:set_dirty()
+	if node.set_dirty then
+		node:set_dirty()
 	end
 end
 
