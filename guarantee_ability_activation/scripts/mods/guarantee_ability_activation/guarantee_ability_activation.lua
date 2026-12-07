@@ -24,6 +24,11 @@ local ALLOWED_DASH_STATE = {
     walking   = true,
 }
 
+local IS_UNASSIGNED_ABILITY = {
+    [""] = true,
+    dauntless_dummy_ability_resource_pool = true,
+}
+
 local IS_DASH_ABILITY = {
     zealot_targeted_dash                 = true,
     zealot_targeted_dash_improved        = true,
@@ -41,6 +46,12 @@ local IS_WEAPON_ABILITY = {
     adamant_area_buff_drone     = true,
     broker_ability_stimm_field  = true,
     cryptic_chordclaw           = true,
+    dauntless_prayer            = true,
+    dauntless_banner            = true,
+    dauntless_buff_drone        = true,
+    dauntless_holy_grenade      = true,
+    dauntless_syringe           = true,
+    dauntless_whip              = true,
 }
 
 local IS_CANCEL_NORMAL_ABILITY = {
@@ -72,14 +83,36 @@ local ABILITY_PROMISE_COOLDOWN = {
     cryptic_chordclaw = 0.25,
 }
 
+local ABILITY_INPUT_MAP = {
+    press = {
+        combat_ability_pressed  = "combat_ability",
+        grenade_ability_pressed = "grenade_ability",
+    },
+    release = {
+        combat_ability_release  = "combat_ability",
+        grenade_ability_release = "grenade_ability",
+    },
+    hold = {
+        combat_ability_hold  = "combat_ability",
+        grenade_ability_hold = "grenade_ability",
+    },
+}
+
+local ABILITY_SLOT_MAP = {
+    combat_ability  = "slot_combat_ability",
+    grenade_ability = "slot_grenade_ability",
+}
+
 ---------------
 -- VARIABLES --
 ---------------
 
 mod.promise_ability = false
+local promised_type = nil
 
 local last_do_promise = 0
 local last_set_promise = 0
+local ability_promise_expire = 0
 
 local is_in_hub = false
 
@@ -87,23 +120,13 @@ local character_state = ""
 
 local current_slot = ""
 
-local combat_ability = ""
-local grenade_ability = ""
+local wielded_ability = {
+    combat_ability = {},
+    grenade_ability = {},
+}
 
 local weapon_template_name = ""
 
-local last_ability_pressed = 0
-
-local ability_promise_expire = 0
-local ability_promise_duration = 1
-local ability_promise_cooldown = 0
-
-local is_dash_ability = nil
-local is_weapon_ability = nil
-local is_cancel_sprint_ability = nil
-local is_cancel_normal_ability = nil
-local is_must_hold_ability = nil
-local is_psyker_discharge_ability = nil
 
 ---------------
 -- UTILITIES --
@@ -137,19 +160,47 @@ local elapsed = function(time)
     return time_now() - time
 end
 
-local is_available_ability_charges = function()
+local is_available_ability_charges = function(ability_type)
     local unit = Managers.player:local_player(1).player_unit
     if unit then
-        if ScriptUnit.extension(unit, "ability_system"):remaining_ability_charges("combat_ability") > 0 then
+        if ScriptUnit.extension(unit, "ability_system"):can_use_ability(ability_type) then
             return true
         end
     end
     return false
 end
 
-local is_allowed_character_state = function()
+local update_wielded_ability = function(ability_type, ability)
+    local ability_name = ability and ability.name or ""
+
+    if wielded_ability[ability_type].name ~= ability_name then
+        wielded_ability[ability_type].last_pressed = 0
+    end
+
+    wielded_ability[ability_type].name = ability_name
+    wielded_ability[ability_type].promise_duration = ABILITY_PROMISE_DURATION[ability_name] or 1
+    wielded_ability[ability_type].promise_cooldown = ABILITY_PROMISE_COOLDOWN[ability_name] or 0
+    wielded_ability[ability_type].is_dash = IS_DASH_ABILITY[ability_name]
+    wielded_ability[ability_type].is_weapon = IS_WEAPON_ABILITY[ability_name]
+    wielded_ability[ability_type].is_cancel_sprint = IS_CANCEL_SPRINT_ABILITY[ability_name]
+    wielded_ability[ability_type].is_cancel_normal = IS_CANCEL_NORMAL_ABILITY[ability_name]
+    wielded_ability[ability_type].is_must_hold = IS_MUST_HOLD_ABILITY[ability_name]
+    wielded_ability[ability_type].is_psyker_discharge = IS_PSYKER_DISCHARGE_ABILITY[ability_name]
+    wielded_ability[ability_type].is_assigned = not IS_UNASSIGNED_ABILITY[ability_name]
+    wielded_ability[ability_type].is_supported = ability and (
+        ability_type == "combat_ability" or
+        ability_type == "grenade_ability" and ability.resource_pool_override == "combat_ability"
+    ) or false
+    wielded_ability[ability_type].is_initialized = true
+end
+
+local is_supported_ability_type = function(ability_type)
+    return wielded_ability[ability_type] and wielded_ability[ability_type].is_assigned and wielded_ability[ability_type].is_supported
+end
+
+local is_allowed_character_state = function(ability_type)
     return ALLOWED_CHARACTER_STATE[character_state] or
-        (is_psyker_discharge_ability and character_state == "exploding")
+        (wielded_ability[ability_type] and wielded_ability[ability_type].is_psyker_discharge and character_state == "exploding")
 end
 
 --------------------------
@@ -193,20 +244,24 @@ end
 -- PROMISE FUNCTIONS --
 -----------------------
 
-local function setPromise(from)
-    if not is_available_ability_charges() then
+local function setPromise(ability_type, from)
+    if not is_supported_ability_type(ability_type) then
         return
     end
-    if not is_allowed_character_state() then
+    if not is_available_ability_charges(ability_type) then
         return
     end
-    if elapsed(last_set_promise) < ability_promise_cooldown then
+    if not is_allowed_character_state(ability_type) then
+        return
+    end
+    if elapsed(last_set_promise) < wielded_ability[ability_type].promise_cooldown then
         if modding_tools then debug:print_mod("Promise on cooldown") end
         return
     end
     mod.promise_ability = true
+    promised_type = ability_type
     last_set_promise = time_now()
-    ability_promise_expire = last_set_promise + ability_promise_duration
+    ability_promise_expire = last_set_promise + wielded_ability[ability_type].promise_duration
     if modding_tools then debug:print_mod("setPromiseFrom: " .. from) end
 end
 
@@ -215,12 +270,16 @@ local function clearPromise(from)
         mod.promise_ability = false
         if modding_tools then debug:print_mod("clearPromiseFrom: " .. from) end
     end
+    promised_type = nil
 end
 
-local function isPromised(t)
+local function isPromised(t, ability_type)
     local promise = mod.promise_ability
 
     if promise then
+        if promised_type ~= ability_type then
+            return false
+        end
         if t > ability_promise_expire then
             clearPromise("PROMISE_TIMEOUT")
             return false
@@ -228,17 +287,17 @@ local function isPromised(t)
         if t - last_do_promise < INTERVAL_DO_PROMISE then
             return false
         end
-        if not is_available_ability_charges() then
+        if not is_available_ability_charges(promised_type) then
             clearPromise("empty_ability_charges")
             return false
         end
-        if is_dash_ability then
+        if wielded_ability[promised_type].is_dash then
             if not ALLOWED_DASH_STATE[character_state] then
                 return false
             end
         end
         last_do_promise = t
-        if modding_tools then debug:print_mod("Attempting to activate combat ability for you !!!") end
+        if modding_tools then debug:print_mod("Attempting to activate " .. promised_type .. " for you !!!") end
     end
 
     return promise
@@ -262,7 +321,7 @@ end)
 
 mod:hook_safe("PlayerUnitAbilityExtension", "consume_ability_usage_cost", function(self, ability_type, ...)
     if self._player.viewport_name == "player1" then
-        if ability_type == "combat_ability" then
+        if ability_type == promised_type then
             clearPromise("consume_ability_usage_cost")
             if modding_tools then debug:print_mod("Game has successfully initiated the execution of consume_ability_usage_cost") end
         end
@@ -286,9 +345,11 @@ local PREVENT_CANCEL_DURATION = 0.25
 
 mod:hook_safe("ActionBase", "start", function(self, action_settings, t, time_scale, action_start_params)
     if self._player.viewport_name == "player1" then
-        if self._ability_type == "combat_ability" and not is_weapon_ability then
-            clearPromise("ability_base_start")
-            if modding_tools then debug:print_mod("Game has successfully initiated the execution of ActionAbilityBase:Start") end
+        if mod.promise_ability and self._ability_type == promised_type then
+            if not wielded_ability[self._ability_type].is_weapon then
+                clearPromise("ability_base_start")
+                if modding_tools then debug:print_mod("Game has successfully initiated the execution of ActionAbilityBase:Start") end  
+            end
         end
     end
 end)
@@ -306,19 +367,19 @@ end)
 mod:hook_safe("ActionBase", "finish", function(self, reason, data, t, time_in_action)
     if self._player.viewport_name == "player1" then
         local action_settings = self._action_settings
-        if self._ability_type == "combat_ability" then
-        if IS_AIM_CANCEL[reason] then
-            if action_settings.start_input then
-                if reason == AIM_CANCEL_WITH_SPRINT and not is_cancel_sprint_ability then
-                    setPromise("AIM_CANCEL_WITH_SPRINT")
-                    return
+        if is_supported_ability_type(self._ability_type) then
+            if IS_AIM_CANCEL[reason] then
+                if action_settings.start_input then
+                    if reason == AIM_CANCEL_WITH_SPRINT and not wielded_ability[self._ability_type].is_cancel_sprint then
+                        setPromise(self._ability_type, "AIM_CANCEL_WITH_SPRINT")
+                        return
+                    end
+                    if elapsed(wielded_ability[self._ability_type].last_pressed) <= PREVENT_CANCEL_DURATION and not wielded_ability[self._ability_type].is_cancel_normal then
+                        setPromise(self._ability_type, "AIM_CANCEL_NORMAL")
+                        return
+                    end
                 end
-                if elapsed(last_ability_pressed) <= PREVENT_CANCEL_DURATION and not is_cancel_normal_ability then
-                    setPromise("AIM_CANCEL_NORMAL")
-                    return
-                end
-            end
-            if modding_tools then debug:print_mod("Player pressed AIM_CANCEL by " .. reason) end
+                if modding_tools then debug:print_mod("Player pressed AIM_CANCEL by " .. reason) end
             end
         end
     end
@@ -329,7 +390,7 @@ end)
 mod:hook("ActionCharacterStateChange", "finish", function(func, self, reason, data, t, time_in_action)
     if self._player.viewport_name == "player1" then
         local action_settings = self._action_settings
-        if self._ability_type == "combat_ability" then
+        if is_supported_ability_type(self._ability_type) then
             local current_state = self._character_sate_component.state_name
             local wanted_state = self._wanted_state_name
             local is_in_wanted_state = current_state == wanted_state
@@ -339,7 +400,7 @@ mod:hook("ActionCharacterStateChange", "finish", function(func, self, reason, da
 			local consume_ability_usage_cost = action_settings.consume_ability_usage_cost
 
             if not (consume_ability_usage_cost and should_use_charge) then
-                setPromise("state_change_failed")
+                setPromise(self._ability_type, "state_change_failed")
             end
         end
     end
@@ -350,7 +411,7 @@ end)
 
 local function _on_character_state_change(self)
     character_state = self._state_current.name
-    if not is_allowed_character_state() then
+    if mod.promise_ability and not is_allowed_character_state(promised_type) then
         clearPromise("UNALLOWED_CHARACTER_STATE")
     end
 end
@@ -385,7 +446,7 @@ local function _on_slot_wielded(self)
     current_slot = wielded_slot
     local slot_weapon = self._weapons[current_slot]
     weapon_template_name = (slot_weapon and slot_weapon.weapon_template and slot_weapon.weapon_template.name) or ""
-    if current_slot == "slot_combat_ability" then
+    if current_slot == ABILITY_SLOT_MAP[promised_type] then
         clearPromise("on " .. current_slot)
     end
 end
@@ -416,22 +477,20 @@ end)
 local _on_ability_equip = function (self)
     local _equipped_abilities = self._equipped_abilities
     if _equipped_abilities then
-        combat_ability = _equipped_abilities.combat_ability and _equipped_abilities.combat_ability.name
-        grenade_ability = _equipped_abilities.grenade_ability and _equipped_abilities.grenade_ability.name
+        local equipped_combat_ability = _equipped_abilities.combat_ability
+        local equipped_grenade_ability = _equipped_abilities.grenade_ability
 
-        ability_promise_duration = ABILITY_PROMISE_DURATION[combat_ability] or 1
-        ability_promise_cooldown = ABILITY_PROMISE_COOLDOWN[combat_ability] or 0
-        is_dash_ability = IS_DASH_ABILITY[combat_ability]
-        is_weapon_ability = IS_WEAPON_ABILITY[combat_ability]
-        is_cancel_sprint_ability = IS_CANCEL_SPRINT_ABILITY[combat_ability]
-        is_cancel_normal_ability = IS_CANCEL_NORMAL_ABILITY[combat_ability]
-        is_must_hold_ability = IS_MUST_HOLD_ABILITY[combat_ability]
-        is_psyker_discharge_ability = IS_PSYKER_DISCHARGE_ABILITY[combat_ability]
+        update_wielded_ability("combat_ability", equipped_combat_ability)
+        update_wielded_ability("grenade_ability", equipped_grenade_ability)
+
+        if mod.promise_ability and not is_supported_ability_type(promised_type) then
+            clearPromise("ability_changed")
+        end
     end
 end
 
 mod:hook_safe("PlayerUnitAbilityExtension", "fixed_update", function(self, unit, dt, t, fixed_frame)
-    if combat_ability ~= "" and grenade_ability ~= "" then
+    if wielded_ability.combat_ability.is_initialized and wielded_ability.grenade_ability.is_initialized then
         mod:hook_disable("PlayerUnitAbilityExtension", "fixed_update")
     end
     if self._player.viewport_name == "player1" then
@@ -461,34 +520,37 @@ local _input_hook = function(func, self, action_name)
         return out
     end
 
-    if action_name == "combat_ability_pressed" then
+    local press_ability_type = ABILITY_INPUT_MAP.press[action_name]
+    if press_ability_type and is_supported_ability_type(press_ability_type) then
         if pressed then
-            last_ability_pressed = self._last_time
-            if mod.settings["enable_prevent_relic_cancel"] and combat_ability == "zealot_relic" and current_slot == "slot_combat_ability" then
+            wielded_ability[press_ability_type].last_pressed = self._last_time
+            if mod.settings["enable_prevent_relic_cancel"] and wielded_ability[press_ability_type].name == "zealot_relic" and current_slot == ABILITY_SLOT_MAP[press_ability_type] then
                 return false
             end
-            if is_dash_ability and character_state == "lunging" then
+            if wielded_ability[press_ability_type].is_dash and character_state == "lunging" then
                 return false
             end
-            setPromise("pressed")
+            setPromise(press_ability_type, "pressed")
             if modding_tools then debug:print_mod("Player pressed " .. action_name) end
         end
-        return out or isPromised(self._last_time)
+        return out or isPromised(self._last_time, press_ability_type)
     end
 
-    if action_name == "combat_ability_release" then
+    local release_ability_type = ABILITY_INPUT_MAP.release[action_name]
+    if release_ability_type and is_supported_ability_type(release_ability_type) then
         if pressed then
-            if is_psyker_discharge_ability and character_state == "exploding" then
-                setPromise("exploding")
+            if wielded_ability[release_ability_type].is_psyker_discharge and character_state == "exploding" then
+                setPromise(release_ability_type, "exploding")
             end
             if modding_tools then debug:print_mod("Player pressed " .. action_name) end
         end
         return out
     end
 
-    if action_name == "combat_ability_hold" then
+    local hold_ability_type = ABILITY_INPUT_MAP.hold[action_name]
+    if hold_ability_type and is_supported_ability_type(hold_ability_type) then
         if pressed then
-            if mod.settings["enable_prevent_ability_aiming"] and not is_must_hold_ability then
+            if mod.settings["enable_prevent_ability_aiming"] and not wielded_ability[hold_ability_type].is_must_hold then
                 return false
             end
         end
@@ -497,7 +559,7 @@ local _input_hook = function(func, self, action_name)
 
     if action_name == "sprint" then
         if pressed then
-            if mod.settings["enable_prevent_relic_sprint"] and combat_ability == "zealot_relic" and current_slot == "slot_combat_ability" then
+            if mod.settings["enable_prevent_relic_sprint"] and wielded_ability.combat_ability.name == "zealot_relic" and current_slot == "slot_combat_ability" then
                 return false
             end
         end
@@ -505,7 +567,7 @@ local _input_hook = function(func, self, action_name)
     end
 
     -- Release Mouse on using Weapon Ability
-    if mod.promise_ability and is_weapon_ability then
+    if mod.promise_ability and wielded_ability[promised_type].is_weapon then
         if action_name == "action_one_pressed" or action_name == "action_one_hold" then
             return false
         end
