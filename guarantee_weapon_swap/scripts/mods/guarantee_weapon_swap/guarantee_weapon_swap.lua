@@ -74,6 +74,8 @@ local is_in_hub = false
 local combat_ability = ""
 local grenade_ability = ""
 
+local is_grenade_overridden = false
+
 local current_slot = ""
 local previous_slot = ""
 
@@ -327,8 +329,13 @@ end)
 local _on_ability_equip = function (self)
     local _equipped_abilities = self._equipped_abilities
     if _equipped_abilities then
-        combat_ability = _equipped_abilities.combat_ability and _equipped_abilities.combat_ability.name
-        grenade_ability = _equipped_abilities.grenade_ability and _equipped_abilities.grenade_ability.name
+        local equipped_combat_ability = _equipped_abilities.combat_ability
+        local equipped_grenade_ability = _equipped_abilities.grenade_ability
+
+        combat_ability = equipped_combat_ability and equipped_combat_ability.name
+        grenade_ability = equipped_grenade_ability and equipped_grenade_ability.name
+
+        is_grenade_overridden = equipped_grenade_ability and equipped_grenade_ability.resource_pool_override ~= nil or false
     end
 end
 
@@ -360,6 +367,10 @@ local _input_hook = function(func, self, action_name)
     local pressed = (out == true) or (type(out) == "number" and out > 0)
 
     if is_in_hub then
+        return out
+    end
+
+    if action_name == "grenade_ability_pressed" and is_grenade_overridden then
         return out
     end
 
