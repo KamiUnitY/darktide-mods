@@ -237,7 +237,17 @@ local function setPromise(action, from)
         local wieldable_component = visual_loadout_system._wieldable_slot_components[current_slot]
         if not wieldable_component then return end
 
+        local ability_extension = ScriptUnit.has_extension(unit, "ability_system")
+        if not ability_extension then return end
+
+        local buff_extension = ScriptUnit.has_extension(unit, "buff_system")
+        if not buff_extension then return end
+
         if action == "action_special" then
+            local weapon_special_tweak_data = weapon_template and weapon_template.weapon_special_tweak_data
+            local ability_resource_cost = weapon_special_tweak_data and weapon_special_tweak_data.special_ability_resource_cost
+            local weapon_actions = weapon_template and weapon_template.actions or {}
+
             if doing_special then
                 return
             end
@@ -252,6 +262,18 @@ local function setPromise(action, from)
             end
             if mod.special_needs_charges and wieldable_component.num_special_charges < mod.special_needs_charges then
                 return
+            end
+            if ability_resource_cost then
+                local has_enough_ability_resource = ability_extension:has_enough_ability_resource("combat_ability", ability_resource_cost)
+                if not has_enough_ability_resource then
+                    return
+                end
+            end
+            for _, weapon_action in pairs(weapon_actions) do
+                local buff_to_add = weapon_action.buff_to_add
+                if weapon_action.start_input == "special_action" and buff_to_add and buff_extension:has_buff_using_buff_template(buff_to_add) then
+                    return
+                end
             end
         elseif action == "action_reload" then
             local current_ammunition_clip = Ammo.current_ammo_in_clips(inventory_slot_component)
