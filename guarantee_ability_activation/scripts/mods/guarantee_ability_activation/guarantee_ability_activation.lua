@@ -195,12 +195,14 @@ local update_wielded_ability = function(ability_type, ability)
 end
 
 local is_supported_ability_type = function(ability_type)
-    return wielded_ability[ability_type] and wielded_ability[ability_type].is_assigned and wielded_ability[ability_type].is_supported
+    local _wielded_ability = wielded_ability[ability_type]
+    return _wielded_ability and _wielded_ability.is_assigned and _wielded_ability.is_supported
 end
 
 local is_allowed_character_state = function(ability_type)
+    local _wielded_ability = wielded_ability[ability_type]
     return ALLOWED_CHARACTER_STATE[character_state] or
-        (wielded_ability[ability_type] and wielded_ability[ability_type].is_psyker_discharge and character_state == "exploding")
+        (_wielded_ability and _wielded_ability.is_psyker_discharge and character_state == "exploding")
 end
 
 --------------------------
@@ -245,6 +247,7 @@ end
 -----------------------
 
 local function setPromise(ability_type, from)
+    local _wielded_ability = wielded_ability[ability_type]
     if not is_supported_ability_type(ability_type) then
         return
     end
@@ -254,14 +257,14 @@ local function setPromise(ability_type, from)
     if not is_allowed_character_state(ability_type) then
         return
     end
-    if elapsed(last_set_promise) < wielded_ability[ability_type].promise_cooldown then
+    if elapsed(last_set_promise) < _wielded_ability.promise_cooldown then
         if modding_tools then debug:print_mod("Promise on cooldown") end
         return
     end
     mod.promise_ability = true
     promised_type = ability_type
     last_set_promise = time_now()
-    ability_promise_expire = last_set_promise + wielded_ability[ability_type].promise_duration
+    ability_promise_expire = last_set_promise + _wielded_ability.promise_duration
     if modding_tools then debug:print_mod("setPromiseFrom: " .. from) end
 end
 
@@ -277,6 +280,7 @@ local function isPromised(t, ability_type)
     local promise = mod.promise_ability
 
     if promise then
+        local _wielded_ability = wielded_ability[promised_type]
         if promised_type ~= ability_type then
             return false
         end
@@ -291,7 +295,7 @@ local function isPromised(t, ability_type)
             clearPromise("empty_ability_charges")
             return false
         end
-        if wielded_ability[promised_type].is_dash then
+        if _wielded_ability.is_dash then
             if not ALLOWED_DASH_STATE[character_state] then
                 return false
             end
@@ -368,13 +372,14 @@ mod:hook_safe("ActionBase", "finish", function(self, reason, data, t, time_in_ac
     if self._player.viewport_name == "player1" then
         local action_settings = self._action_settings
         if is_supported_ability_type(self._ability_type) then
+            local _wielded_ability = wielded_ability[self._ability_type]
             if IS_AIM_CANCEL[reason] then
                 if action_settings.start_input then
-                    if reason == AIM_CANCEL_WITH_SPRINT and not wielded_ability[self._ability_type].is_cancel_sprint then
+                    if reason == AIM_CANCEL_WITH_SPRINT and not _wielded_ability.is_cancel_sprint then
                         setPromise(self._ability_type, "AIM_CANCEL_WITH_SPRINT")
                         return
                     end
-                    if elapsed(wielded_ability[self._ability_type].last_pressed) <= PREVENT_CANCEL_DURATION and not wielded_ability[self._ability_type].is_cancel_normal then
+                    if elapsed(_wielded_ability.last_pressed) <= PREVENT_CANCEL_DURATION and not _wielded_ability.is_cancel_normal then
                         setPromise(self._ability_type, "AIM_CANCEL_NORMAL")
                         return
                     end
@@ -522,12 +527,13 @@ local _input_hook = function(func, self, action_name)
 
     local press_ability_type = ABILITY_INPUT_MAP.press[action_name]
     if press_ability_type and is_supported_ability_type(press_ability_type) then
+        local _wielded_ability = wielded_ability[press_ability_type]
         if pressed then
-            wielded_ability[press_ability_type].last_pressed = self._last_time
-            if mod.settings["enable_prevent_relic_cancel"] and wielded_ability[press_ability_type].name == "zealot_relic" and current_slot == ABILITY_SLOT_MAP[press_ability_type] then
+            _wielded_ability.last_pressed = self._last_time
+            if mod.settings["enable_prevent_relic_cancel"] and _wielded_ability.name == "zealot_relic" and current_slot == ABILITY_SLOT_MAP[press_ability_type] then
                 return false
             end
-            if wielded_ability[press_ability_type].is_dash and character_state == "lunging" then
+            if _wielded_ability.is_dash and character_state == "lunging" then
                 return false
             end
             setPromise(press_ability_type, "pressed")
@@ -539,7 +545,8 @@ local _input_hook = function(func, self, action_name)
     local release_ability_type = ABILITY_INPUT_MAP.release[action_name]
     if release_ability_type and is_supported_ability_type(release_ability_type) then
         if pressed then
-            if wielded_ability[release_ability_type].is_psyker_discharge and character_state == "exploding" then
+            local _wielded_ability = wielded_ability[release_ability_type]
+            if _wielded_ability.is_psyker_discharge and character_state == "exploding" then
                 setPromise(release_ability_type, "exploding")
             end
             if modding_tools then debug:print_mod("Player pressed " .. action_name) end
@@ -550,7 +557,8 @@ local _input_hook = function(func, self, action_name)
     local hold_ability_type = ABILITY_INPUT_MAP.hold[action_name]
     if hold_ability_type and is_supported_ability_type(hold_ability_type) then
         if pressed then
-            if mod.settings["enable_prevent_ability_aiming"] and not wielded_ability[hold_ability_type].is_must_hold then
+            local _wielded_ability = wielded_ability[hold_ability_type]
+            if mod.settings["enable_prevent_ability_aiming"] and not _wielded_ability.is_must_hold then
                 return false
             end
         end
