@@ -1,5 +1,3 @@
--- Guarantee Special Action by KamiUnitY. Ver. 1.2.0
-
 local mod = get_mod("guarantee_special_action")
 local modding_tools = get_mod("modding_tools")
 
