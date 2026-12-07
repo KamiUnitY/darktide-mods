@@ -45,15 +45,15 @@ local debug = {
 -- CHEATS --
 ------------
 
-mod:hook_safe("PlayerUnitAbilityExtension", "consume_ability_usage_cost", function(self, ability_type, ...)
+mod:hook("PlayerUnitAbilityExtension", "consume_ability_usage_cost", function(func, self, ability_type, optional_usage_cost_override, optional_usage_cost_multiplier, optional_telemetry_ability_name)
     if self._player.viewport_name == "player1" then
-        if ability_type == "combat_ability" then
-            local unit = Managers.player:local_player(1).player_unit
-            if unit then
-                local ability_system = ScriptUnit.extension(unit, "ability_system")
-                ability_system:set_ability_charges("combat_ability",99)
-            end
-        end
+        local target_cost, actual_consumption, remaining_resource = func(self, ability_type, optional_usage_cost_override, 0, optional_telemetry_ability_name)
+
+        target_cost = self:get_ability_resource_cost_per_use(ability_type, optional_usage_cost_override)
+
+        return target_cost, actual_consumption, remaining_resource
     end
+
+    return func(self, ability_type, optional_usage_cost_override, optional_usage_cost_multiplier, optional_telemetry_ability_name)
 end)
 
