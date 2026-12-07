@@ -318,10 +318,6 @@ local function isPromised(action)
         if elapsed(action_states[action].last_do_promise) < interval_do_promise then
             return false
         end
-        if elapsed(action_states[action].last_set_promise) >= mod.promise_buffer then
-            clearPromise(action, "buffer_timeout")
-            return false
-        end
         action_states[action].last_do_promise = time_now()
         if modding_tools then debug:print_mod("Attempting to do " .. action .. " action !!!") end
     end
@@ -572,6 +568,11 @@ local _input_hook = function(func, self, action_name)
                         setPromise(promise_action, "pressing_buffer")
                     end
                 end
+            end
+        end
+        if mod.promises[promise_action] then
+            if elapsed(action_states[promise_action].last_set_promise) >= mod.promise_buffer then
+                clearPromise(promise_action, "buffer_timeout")
             end
         end
         if promise_action == "action_special" and mod.promises.action_special then
