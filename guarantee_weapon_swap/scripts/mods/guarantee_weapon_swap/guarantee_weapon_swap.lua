@@ -49,8 +49,6 @@ local IS_QUICK_GRENADE = {
     zealot_throwing_knives         = true,
     broker_flash_grenade           = true,
     broker_flash_grenade_improved  = true,
-    cryptic_servo_skull_order_base = true,
-    cryptic_force_field            = true,
 }
 
 local IS_HARD_CANCEL_WEAPON_ABILITY = {
@@ -171,7 +169,7 @@ local function clearPromise(action)
         if promise == action then
             table.remove(mod.promises, i)
             mod.promise_exist = #mod.promises > 0
-            return
+            break
         end
     end
     if modding_tools then debug:print_mod("Clearing promise for action: " .. tostring(action)) end
@@ -262,10 +260,12 @@ mod:hook_safe("PlayerUnitWeaponExtension", "server_correction_occurred", functio
     end
 end)
 
+-- CLEAR PROMISE ON USING GRENADE ABILITY
+
 mod:hook("PlayerUnitAbilityExtension", "can_use_ability", function(func, self, ability_type)
     local can_use_ability = func(self, ability_type)
     if self._player.viewport_name == "player1" then
-        if can_use_ability and ability_type == "grenade_ability" then
+        if can_use_ability and not is_grenade_overridden and ability_type == "grenade_ability" then
             clearPromise("grenade")
         end
     end
@@ -277,8 +277,7 @@ end)
 mod:hook("PlayerUnitAbilityExtension", "can_wield", function(func, self, slot_name, previous_check)
     local can_wield = func(self, slot_name, previous_check)
     if self._player.viewport_name == "player1" then
-        if not can_wield or
-            (slot_name == "slot_grenade_ability" and IS_QUICK_GRENADE[self._equipped_abilities.grenade_ability.name])
+        if not can_wield
         then
             clearPromise(PROMISE_SLOT_MAP[slot_name])
         end
@@ -382,13 +381,9 @@ local _input_hook = function(func, self, action_name)
     if promise_action then
         if pressed then
             if ALLOWED_CHARACTER_STATE[character_state] then
-                if (
-                    action_name ~= "grenade_ability_pressed" or
-                    (
-                        (not IS_QUICK_GRENADE[grenade_ability] or mod.settings["enable_quick_grenades"]) and
-                        current_slot ~= "slot_luggable"
-                    )
-                )
+                if action_name ~= "grenade_ability_pressed" or
+                    not IS_QUICK_GRENADE[grenade_ability] or
+                    mod.settings["enable_quick_grenades"]
                 then
                     setPromise(promise_action)
                 end
