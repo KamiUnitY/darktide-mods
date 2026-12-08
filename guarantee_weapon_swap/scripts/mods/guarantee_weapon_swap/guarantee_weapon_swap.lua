@@ -53,6 +53,12 @@ local IS_QUICK_GRENADE = {
     cryptic_force_field            = true,
 }
 
+local IS_HARD_CANCEL_WEAPON_ABILITY = {
+    cryptic_chordclaw    = true,
+    dauntless_banner     = true,
+    dauntless_buff_drone = true,
+}
+
 local INTERVAL_DO_PROMISE = 0.05
 
 ---------------
@@ -401,7 +407,12 @@ local _input_hook = function(func, self, action_name)
                 return false
             end
         end
-        if current_slot == "slot_combat_ability" and combat_ability == "cryptic_chordclaw" then
+
+        local wielded_ability =
+            (current_slot == "slot_combat_ability" and combat_ability) or
+            (current_slot == "slot_grenade_ability" and grenade_ability)
+
+        if IS_HARD_CANCEL_WEAPON_ABILITY[wielded_ability] then
             if action_name == "action_two_pressed" or action_name == "action_two_hold" then
                 return true
             end
