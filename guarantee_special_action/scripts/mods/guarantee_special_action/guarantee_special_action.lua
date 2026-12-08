@@ -371,12 +371,16 @@ local function _on_slot_wielded(self)
     local slot_weapon = self._weapons[current_slot]
     weapon_template = slot_weapon and slot_weapon.weapon_template
     local _weapon_data = weapon_template and WEAPONS[weapon_template.name] or {}
+    local weapon_special_tweak_data = weapon_template and weapon_template.weapon_special_tweak_data or {}
+    local special_needs_charges = weapon_special_tweak_data.num_charges_to_activate or
+        weapon_special_tweak_data.num_charges_to_consume_on_activation or
+        (weapon_special_tweak_data.max_num_charges and 1)
 
     clearAllPromises("on_slot_wielded")
 
     mod.ignore_active_special = _weapon_data.ignore_active_special or false
     mod.ignore_chain_special = _weapon_data.ignore_chain_special or false
-    mod.special_needs_charges = _weapon_data.special_needs_charges or nil
+    mod.special_needs_charges = _weapon_data.special_needs_charges or special_needs_charges
     mod.special_requires_ammo = _weapon_data.special_requires_ammo or false
     mod.is_parry_special = _weapon_data.special_parry or false
     mod.parry_sprint_workaround = _weapon_data.parry_sprint_workaround or false
