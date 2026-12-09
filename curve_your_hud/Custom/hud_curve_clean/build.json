@@ -7,7 +7,7 @@
   "applied_approximations": [],
   "texture_dimension_normalizations": [],
   "memory": {
-    "loaded_bytes": 16760,
+    "loaded_bytes": 16763,
     "game_copy_bytes": 0,
     "streamed_bytes": 0
   },
@@ -18,8 +18,8 @@
   "target": {
     "id": "darktide",
     "name": "Warhammer 40,000: Darktide",
-    "unit_version": 115,
-    "material_version": 61
+    "unit_version": 118,
+    "material_version": 68
   },
   "roots": [
     {
@@ -35,7 +35,7 @@
       },
       "role": "primary",
       "path": "hud_curve_clean.material",
-      "size": 68
+      "size": 63
     },
     {
       "resource": {
@@ -44,7 +44,7 @@
       },
       "role": "stream",
       "path": "data/am/de029efbb14d6635",
-      "size": 16692
+      "size": 16700
     }
   ],
   "resources": [
@@ -56,15 +56,15 @@
       "name_hash": "c49e87ff1dd89f34",
       "file": {
         "path": "hud_curve_clean.material",
-        "size": 68,
-        "crc32": "4c9d6278"
+        "size": 63,
+        "crc32": "4b1fc616"
       },
       "stream": {
         "name": "data/am/de029efbb14d6635",
         "file": {
           "path": "data/am/de029efbb14d6635",
-          "size": 16692,
-          "crc32": "bb3889b8"
+          "size": 16700,
+          "crc32": "b594a11a"
         }
       },
       "dependencies": []

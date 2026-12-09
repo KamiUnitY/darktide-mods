@@ -62,7 +62,7 @@ local VALID_RENDER_MODES = {
 	[RENDER_MODE.OVERLAY] = true,
 }
 
-local CUSTOM_ASSETS_API_VERSION = 1
+local CUSTOM_ASSETS_API_VERSION = 2
 local HUD_CUSTOM_ASSET_ID = "curve_your_hud:hud_curve_clean"
 local HUD_RENDER_TARGET_MATERIAL = "content/mods/curve_your_hud/hud_curve_clean"
 

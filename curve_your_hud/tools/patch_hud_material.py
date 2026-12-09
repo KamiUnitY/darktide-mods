@@ -4,11 +4,13 @@ import ctypes
 import json
 import pathlib
 import struct
-import subprocess
 import zlib
 
 
 MASK64 = (1 << 64) - 1
+CURRENT_MATERIAL_VERSION = 68
+SHADER_SECTION_VERSIONS = {60: 0x2B, 61: 0x2B, 62: 0x2B, CURRENT_MATERIAL_VERSION: 0x2D}
+SHADER_PASS_RECORD_SIZE = 17
 
 
 def murmur64(data: bytes, seed: int = 0) -> int:
@@ -101,8 +103,8 @@ def parse_material(data: bytes) -> dict:
     r = Reader(data)
     header = [r.u32() for _ in range(7)]
     version, material_offset, material_size, shader_offset, shader_size, other_offset, other_size = header
-    if version not in (60, 61, 62) or material_offset != 28:
-        raise ValueError("unsupported material stream")
+    if version not in SHADER_SECTION_VERSIONS or material_offset != 28:
+        raise ValueError(f"unsupported material stream version or payload offset: {version}, {material_offset}")
     material_end = material_offset + material_size
     if material_end > len(data):
         raise ValueError("invalid material payload")
@@ -121,6 +123,8 @@ def parse_material(data: bytes) -> dict:
         "unknown_8": [],
         "shader_blob": b"",
         "other_blob": b"",
+        "shader_offset_if_empty": shader_offset,
+        "other_offset_if_empty": other_offset,
     }
     result["unknown_u32"] = [p.u32() for _ in range(p.u32())]
     result["textures"] = [[p.u32(), p.u64()] for _ in range(p.u32())]
@@ -136,7 +140,7 @@ def parse_material(data: bytes) -> dict:
             raise ValueError("non-contiguous shader section")
         result["shader_blob"] = data[shader_offset : shader_offset + shader_size]
     if other_size:
-        expected = shader_offset + shader_size
+        expected = material_end + shader_size
         if other_offset != expected:
             raise ValueError("non-contiguous auxiliary section")
         result["other_blob"] = data[other_offset : other_offset + other_size]
@@ -179,8 +183,9 @@ def encode_material(material: dict) -> bytes:
     material_size = len(body.data)
     shader_blob = material["shader_blob"]
     other_blob = material["other_blob"]
-    shader_offset = material_offset + material_size if shader_blob else 0xFFFFFFFF
-    other_offset = shader_offset + len(shader_blob) if other_blob else 0xFFFFFFFF
+    material_end = material_offset + material_size
+    shader_offset = material_end if shader_blob else material["shader_offset_if_empty"]
+    other_offset = material_end + len(shader_blob) if other_blob else material["other_offset_if_empty"]
     header = struct.pack(
         "<7I",
         material["version"],
@@ -283,8 +288,8 @@ def parse_shader_section(data: bytes) -> dict:
         device_offset,
         device_size,
     ) = h
-    if version != 0x2B:
-        raise ValueError("unsupported shader section")
+    if version not in SHADER_SECTION_VERSIONS.values():
+        raise ValueError(f"unsupported shader section version: 0x{version:X}")
     result = {"version": version, "name": name, "contexts": []}
     r = Reader(data, contexts_offset, conditions_offset)
     for _ in range(context_count):
@@ -306,9 +311,9 @@ def parse_shader_section(data: bytes) -> dict:
                 {"variables": r.words(5), "size": r.u32(), "offset": r.u32()}
             )
         entry["records"] = r.words(7)
-        entry["passes"] = [
-            [r.u32(), r.u64(), r.u32(), r.u8()] for _ in range(r.u32())
-        ]
+        # Pass metadata is unchanged by this patch. Preserve the on-disk order
+        # of the branch key and instancing flag in either shader section version.
+        entry["passes"] = r.take(r.u32() * SHADER_PASS_RECORD_SIZE)
         entry["tail"] = [r.u32(), r.u32()]
         result["shader_data"].append(entry)
     if r.pos != shader_data_offset + shader_data_size:
@@ -353,12 +358,9 @@ def encode_shader_section(section: dict) -> bytes:
             w.u32(cb["size"])
             w.u32(cb["offset"])
         w.words(entry["records"])
-        w.u32(len(entry["passes"]))
-        for layer, sort_key, value, instanced in entry["passes"]:
-            w.u32(layer)
-            w.u64(sort_key)
-            w.u32(value)
-            w.u8(instanced)
+        passes = entry["passes"]
+        w.u32(len(passes) // SHADER_PASS_RECORD_SIZE)
+        w.raw(passes)
         for value in entry["tail"]:
             w.u32(value)
     shader_data_size = len(w.data) - shader_data_offset
@@ -486,18 +488,21 @@ def copy_sampler_state(base_section: dict, donor_section: dict, name: str):
         raise ValueError(f"{name} sampler state was not found in base shader")
 
 
-def make_material_header(resource_name: str, stream_name: str) -> bytes:
+def make_material_header(resource_name: str, stream_name: str, material_version: int) -> bytes:
     encoded = stream_name.encode("ascii")
-    if not encoded or len(encoded) > 30:
-        raise ValueError("material stream name must contain 1-30 ASCII bytes")
-    out = bytearray(68)
+    if not encoded or b"\x00" in encoded or len(encoded) >= 30:
+        raise ValueError("material stream name must contain 1-29 ASCII bytes")
+    body = encoded + b"\x00"
+    if material_version < CURRENT_MATERIAL_VERSION:
+        body = body.ljust(30, b"\x00")
+    out = bytearray(38 + len(body))
     struct.pack_into("<Q", out, 0, id64("material"))
     struct.pack_into("<Q", out, 8, id64(resource_name))
     struct.pack_into("<I", out, 16, 1)
     out[28] = 1
-    struct.pack_into("<I", out, 29, 30)
+    struct.pack_into("<I", out, 29, len(body))
     struct.pack_into("<I", out, 33, 1)
-    out[38 : 38 + len(encoded)] = encoded
+    out[38:] = body
     return bytes(out)
 
 
@@ -507,6 +512,8 @@ def crc32(data: bytes) -> str:
 
 def write_build_json(output: pathlib.Path, resource_name: str, header_name: str, header: bytes,
                      stream_name: str, stream: bytes):
+    material_version, = struct.unpack_from("<I", stream)
+    unit_version = 118 if material_version == CURRENT_MATERIAL_VERSION else 115
     resource = {"type": "material", "name": resource_name}
     file_entry = {"path": header_name, "size": len(header), "crc32": crc32(header)}
     stream_file = {"path": stream_name, "size": len(stream), "crc32": crc32(stream)}
@@ -520,7 +527,12 @@ def write_build_json(output: pathlib.Path, resource_name: str, header_name: str,
         "texture_dimension_normalizations": [],
         "memory": {"loaded_bytes": len(header) + len(stream), "game_copy_bytes": 0, "streamed_bytes": 0},
         "compiler": {"name": "curve_your_hud shader patcher", "version": "1"},
-        "target": {"id": "darktide", "name": "Warhammer 40,000: Darktide", "unit_version": 115, "material_version": 61},
+        "target": {
+            "id": "darktide",
+            "name": "Warhammer 40,000: Darktide",
+            "unit_version": unit_version,
+            "material_version": material_version,
+        },
         "roots": [resource],
         "artifacts": [
             {"resource": resource, "role": "primary", "path": header_name, "size": len(header)},
@@ -554,10 +566,15 @@ def main():
     donor_bytes = args.donor.read_bytes()
     base = parse_material(base_bytes)
     donor = parse_material(donor_bytes)
+    if donor["version"] != base["version"]:
+        raise ValueError("base and donor material versions must match")
     if encode_material(base) != base_bytes or encode_material(donor) != donor_bytes:
         raise ValueError("material stream did not survive a byte-exact parse/encode round trip")
     base_section = parse_shader_section(base["shader_blob"])
     donor_section = parse_shader_section(donor["shader_blob"])
+    shader_version = SHADER_SECTION_VERSIONS[base["version"]]
+    if base_section["version"] != shader_version or donor_section["version"] != shader_version:
+        raise ValueError(f"material version {base['version']} expects shader section 0x{shader_version:X}")
     if encode_shader_section(base_section) != base["shader_blob"]:
         raise ValueError("base shader section did not survive a byte-exact round trip")
     if encode_shader_section(donor_section) != donor["shader_blob"]:
@@ -616,7 +633,7 @@ def main():
     header_name = "hud_curve_clean.material"
     stream_leaf = f"{murmur64((args.resource + '|stream').encode()):016x}"
     stream_name = f"data/am/{stream_leaf}"
-    header = make_material_header(args.resource, stream_name)
+    header = make_material_header(args.resource, stream_name, base["version"])
     stream_path = args.output / stream_name
     stream_path.parent.mkdir(parents=True, exist_ok=True)
     (args.output / header_name).write_bytes(header)
