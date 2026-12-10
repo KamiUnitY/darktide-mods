@@ -135,10 +135,14 @@ local debug = {
     end,
 }
 
-local has_key_containing = function(table, pattern)
-    for key, _ in pairs(table) do
-        if string.find(key, pattern) then
-            return true
+local function has_value_containing(value, pattern)
+    if type(value) == "string" then
+        return string.find(value, pattern, 1, true) ~= nil
+    elseif type(value) == "table" then
+        for _, nested_value in pairs(value) do
+            if has_value_containing(nested_value, pattern) then
+                return true
+            end
         end
     end
     return false
@@ -429,6 +433,23 @@ end)
 
 -- DO STUFF ON ACTION CHANGE
 
+local _allowed_chain_uses_input = function(action_input_parser, allowed_chain_actions, input)
+    local template_name = action_input_parser and action_input_parser._action_component.template_name
+    local action_inputs = template_name and action_input_parser._ACTION_INPUT_SEQUENCE_CONFIGS[template_name]
+
+    if not allowed_chain_actions or not action_inputs then
+        return false
+    end
+
+    for action_input_name, _ in pairs(allowed_chain_actions) do
+        if has_value_containing(action_inputs[action_input_name], input) then
+            return true
+        end
+    end
+
+    return false
+end
+
 local function _on_action_change(self)
     local registered_components = self._registered_components
     local handler_data = registered_components["weapon_action"]
@@ -442,12 +463,10 @@ local function _on_action_change(self)
 
         -- START ACTION
         if current_action ~= "none" then
+            local action_input_parser = self._action_input_extension._action_input_parsers["weapon_action"]
             local allowed_chain_actions = action_settings.allowed_chain_actions
-            allowed_chain_special = allowed_chain_actions and (
-                has_key_containing(allowed_chain_actions, "special_action") or
-                allowed_chain_actions["bash"] or
-                allowed_chain_actions["stab"]
-            )
+
+            allowed_chain_special = _allowed_chain_uses_input(action_input_parser, allowed_chain_actions, "weapon_extra")
 
             if string.find(current_action, "action_melee_start") then
                 doing_melee_start = true
