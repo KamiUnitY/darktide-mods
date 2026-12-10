@@ -52,6 +52,14 @@ local IS_WEAPON_ABILITY = {
     dauntless_whip              = true,
 }
 
+local IS_IGNORED_WIELDED_ABILITY = {
+    cryptic_chordclaw = true,
+}
+
+local IS_IGNORED_CAN_USE_ABILITY = {
+    cryptic_chordclaw = true,
+}
+
 local IS_CANCEL_NORMAL_ABILITY = {
     zealot_relic      = true,
     cryptic_chordclaw = true,
@@ -59,11 +67,11 @@ local IS_CANCEL_NORMAL_ABILITY = {
 
 local IS_CANCEL_SPRINT_ABILITY = {
     zealot_relic      = true,
-    cryptic_chordclaw = true,
 }
 
 local IS_MUST_HOLD_ABILITY = {
     cryptic_chordclaw = true,
+    dauntless_whip    = true,
 }
 
 local IS_PSYKER_DISCHARGE_ABILITY = {
@@ -158,10 +166,53 @@ local elapsed = function(time)
     return time_now() - time
 end
 
+local has_enough_charges = function(ability_type)
+    local unit = Managers.player:local_player(1).player_unit
+    if unit then
+        local ability_extension = ScriptUnit.extension(unit, "ability_system")
+        local equipped_ability = ability_extension._equipped_abilities[ability_type]
+        if not equipped_ability then
+            return false
+        end
+
+        local uses_charges = ability_extension:uses_ability_charges(ability_type)
+
+        if uses_charges then
+            if ability_extension:max_ability_charges(ability_type) <= 0 then
+                return true
+            end
+
+            local min_charges_usage_cost = equipped_ability and equipped_ability.min_charges_usage_cost or 1
+            local target_ability_resource_pool = ability_extension:get_target_ability_resource_pool(ability_type)
+            local has_enough_charges = ability_extension:has_enough_ability_charge_percentage(target_ability_resource_pool, min_charges_usage_cost)
+
+            if not has_enough_charges then
+                return false
+            end
+        else
+            local ability_resource_cost_per_use = ability_extension:get_ability_resource_cost_per_use(ability_type)
+            local target_ability_resource_pool = ability_extension:get_target_ability_resource_pool(ability_type)
+            local remaining_ability_resource = ability_extension:remaining_ability_resource(target_ability_resource_pool)
+            local has_enough_resource = ability_resource_cost_per_use <= remaining_ability_resource
+
+            if not has_enough_resource then
+                return false
+            end
+        end
+
+        return true
+    end
+    return false
+end
+
 local can_use_ability = function(ability_type)
     local unit = Managers.player:local_player(1).player_unit
     if unit then
-        if ScriptUnit.extension(unit, "ability_system"):can_use_ability(ability_type) then
+        local ability_extension = ScriptUnit.extension(unit, "ability_system")
+        if wielded_ability[ability_type].is_ignored_can_use then
+            return has_enough_charges(ability_type)
+        end
+        if ability_extension:can_use_ability(ability_type) then
             return true
         end
     end
@@ -184,6 +235,8 @@ local update_wielded_ability = function(ability_type, ability)
     wielded_ability[ability_type].is_cancel_normal = IS_CANCEL_NORMAL_ABILITY[ability_name]
     wielded_ability[ability_type].is_must_hold = IS_MUST_HOLD_ABILITY[ability_name]
     wielded_ability[ability_type].is_psyker_discharge = IS_PSYKER_DISCHARGE_ABILITY[ability_name]
+    wielded_ability[ability_type].is_ignored_wielded = IS_IGNORED_WIELDED_ABILITY[ability_name]
+    wielded_ability[ability_type].is_ignored_can_use = IS_IGNORED_CAN_USE_ABILITY[ability_name]
     wielded_ability[ability_type].is_assigned = not IS_UNASSIGNED_ABILITY[ability_name]
     wielded_ability[ability_type].is_supported = ability and (
         ability_type == "combat_ability" or
@@ -195,6 +248,11 @@ end
 local is_supported_ability_type = function(ability_type)
     local _wielded_ability = wielded_ability[ability_type]
     return _wielded_ability and _wielded_ability.is_assigned and _wielded_ability.is_supported
+end
+
+local is_ability_already_wielded = function(ability_type)
+    local _wielded_ability = wielded_ability[ability_type]
+    return current_slot == ABILITY_SLOT_MAP[ability_type] and not _wielded_ability.is_ignored_wielded
 end
 
 local is_allowed_character_state = function(ability_type)
@@ -253,6 +311,10 @@ local function setPromise(ability_type, from)
         return
     end
     if not is_allowed_character_state(ability_type) then
+        return
+    end
+    if is_ability_already_wielded(ability_type) then
+        if modding_tools then debug:print_mod("Ability already wielded") end
         return
     end
     if elapsed(last_set_promise) < _wielded_ability.promise_cooldown then
