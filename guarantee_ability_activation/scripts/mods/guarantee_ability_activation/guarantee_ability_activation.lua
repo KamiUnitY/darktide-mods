@@ -158,7 +158,7 @@ local elapsed = function(time)
     return time_now() - time
 end
 
-local is_available_ability_charges = function(ability_type)
+local can_use_ability = function(ability_type)
     local unit = Managers.player:local_player(1).player_unit
     if unit then
         if ScriptUnit.extension(unit, "ability_system"):can_use_ability(ability_type) then
@@ -249,7 +249,7 @@ local function setPromise(ability_type, from)
     if not is_supported_ability_type(ability_type) then
         return
     end
-    if not is_available_ability_charges(ability_type) then
+    if not can_use_ability(ability_type) then
         return
     end
     if not is_allowed_character_state(ability_type) then
@@ -289,7 +289,7 @@ local function isPromised(t, ability_type)
         if t - last_do_promise < INTERVAL_DO_PROMISE then
             return false
         end
-        if not is_available_ability_charges(promised_type) then
+        if not can_use_ability(promised_type) then
             clearPromise("empty_ability_charges")
             return false
         end
